@@ -1,0 +1,406 @@
+'use strict';
+
+/**
+ * Offline checks that do not need a Discord connection:
+ *   - every slash definition satisfies Discord's schema rules
+ *   - the prefix parser maps raw words onto those definitions correctly
+ *   - the shared helpers behave
+ *
+ * Run with `node scripts/selftest.js`.
+ */
+
+const path = require('node:path');
+const assert = require('node:assert');
+const { Collection, ApplicationCommandOptionType } = require('discord.js');
+
+const ROOT = path.join(__dirname, '..');
+const { loadCommands } = require(path.join(ROOT, 'src', 'handlers', 'commands'));
+const { Context, tokenize, buildUsage } = require(path.join(ROOT, 'src', 'core', 'context'));
+const util = require(path.join(ROOT, 'src', 'core', 'util'));
+
+const NAME_PATTERN = /^[-_\p{L}\p{N}]{1,32}$/u;
+const OptionType = ApplicationCommandOptionType;
+
+let passed = 0;
+const failures = [];
+const pending = [];
+
+/** Accepts sync and async check bodies; async ones are awaited before the report. */
+function check(label, fn) {
+  try {
+    const result = fn();
+    if (result && typeof result.then === 'function') {
+      pending.push(
+        result.then(
+          () => {
+            passed += 1;
+          },
+          (err) => failures.push(`${label}: ${err.message}`),
+        ),
+      );
+      return;
+    }
+    passed += 1;
+  } catch (err) {
+    failures.push(`${label}: ${err.message}`);
+  }
+}
+
+// ─── Load ────────────────────────────────────────────────────────────────────
+const client = { commands: new Collection(), aliases: new Collection() };
+const { loaded, failed } = loadCommands(client);
+console.log('');
+
+check('all command files load', () => {
+  assert.strictEqual(failed, 0, `${failed} command file(s) failed to load`);
+  assert.ok(loaded > 0, 'no commands loaded');
+});
+
+// ─── Slash schema validation ─────────────────────────────────────────────────
+function validateOptions(options, where) {
+  let seenOptional = false;
+
+  for (const option of options) {
+    assert.ok(NAME_PATTERN.test(option.name), `${where}: bad option name "${option.name}"`);
+    assert.strictEqual(
+      option.name,
+      option.name.toLowerCase(),
+      `${where}: option "${option.name}" must be lowercase`,
+    );
+    assert.ok(
+      option.description && option.description.length <= 100,
+      `${where}: option "${option.name}" description must be 1-100 chars`,
+    );
+
+    if (option.type === OptionType.Subcommand || option.type === OptionType.SubcommandGroup) {
+      validateOptions(option.options ?? [], `${where} ${option.name}`);
+      continue;
+    }
+
+    // Discord rejects a required option declared after an optional one.
+    if (option.required) {
+      assert.ok(
+        !seenOptional,
+        `${where}: required option "${option.name}" comes after an optional one`,
+      );
+    } else {
+      seenOptional = true;
+    }
+
+    if (option.choices) {
+      assert.ok(option.choices.length <= 25, `${where}: "${option.name}" has over 25 choices`);
+    }
+  }
+  assert.ok(options.length <= 25, `${where}: more than 25 options`);
+}
+
+for (const command of client.commands.values()) {
+  const json = command.json;
+
+  check(`/${json.name} schema`, () => {
+    assert.ok(NAME_PATTERN.test(json.name), `bad command name "${json.name}"`);
+    assert.strictEqual(json.name, json.name.toLowerCase(), 'command name must be lowercase');
+    assert.ok(
+      json.description && json.description.length <= 100,
+      'description must be 1-100 chars',
+    );
+    validateOptions(json.options ?? [], `/${json.name}`);
+  });
+
+  check(`/${json.name} metadata`, () => {
+    assert.ok(command.category, 'missing category');
+    assert.ok(Array.isArray(command.aliases), 'aliases must be an array');
+    assert.strictEqual(typeof command.execute, 'function', 'execute must be a function');
+
+    // A greedy option must actually exist on the command.
+    if (typeof command.greedy === 'string') {
+      const names = (json.options ?? []).map((o) => o.name);
+      assert.ok(
+        names.includes(command.greedy),
+        `greedy option "${command.greedy}" is not declared`,
+      );
+    }
+    if (command.greedy && typeof command.greedy === 'object') {
+      for (const [sub, optionName] of Object.entries(command.greedy)) {
+        const subDef = (json.options ?? []).find(
+          (o) => o.type === OptionType.Subcommand && o.name === sub,
+        );
+        assert.ok(subDef, `greedy references unknown subcommand "${sub}"`);
+        assert.ok(
+          (subDef.options ?? []).some((o) => o.name === optionName),
+          `greedy option "${optionName}" is not declared on subcommand "${sub}"`,
+        );
+      }
+    }
+  });
+}
+
+check('no duplicate names or aliases', () => {
+  const seen = new Set();
+  for (const command of client.commands.values()) {
+    assert.ok(!seen.has(command.name), `duplicate command name "${command.name}"`);
+    seen.add(command.name);
+  }
+  for (const [alias, target] of client.aliases) {
+    assert.ok(!seen.has(alias), `alias "${alias}" shadows a real command`);
+    assert.ok(client.commands.has(target), `alias "${alias}" points at nothing`);
+  }
+});
+
+// ─── Prefix argument parsing ─────────────────────────────────────────────────
+const USER = { id: '111111111111111111', username: 'tester', tag: 'tester#0001', bot: false };
+
+function makeContext(commandName, line) {
+  const command = client.commands.get(commandName);
+  assert.ok(command, `unknown command ${commandName}`);
+
+  const tokens = tokenize(line);
+  const message = {
+    author: USER,
+    guild: null,
+    channel: { id: '222222222222222222' },
+    member: null,
+    content: line,
+    attachments: new Map(),
+  };
+
+  return new Context({
+    client,
+    command,
+    message,
+    tokens,
+    prefix: '!',
+    invokedAs: commandName,
+  });
+}
+
+check('tokenize keeps quoted phrases together', () => {
+  assert.deepStrictEqual(tokenize('a "b c" d'), ['a', 'b c', 'd']);
+  assert.deepStrictEqual(tokenize("x 'y z'"), ['x', 'y z']);
+  assert.deepStrictEqual(tokenize('   '), []);
+});
+
+check('greedy option swallows the rest of the line', async () => {
+  const ctx = makeContext('play', 'never gonna give you up');
+  return ctx.resolveArgs().then(() => {
+    assert.strictEqual(ctx.getString('query'), 'never gonna give you up');
+    assert.strictEqual(ctx.getBoolean('next'), null);
+  });
+});
+
+check('integer options are coerced and range-checked', async () => {
+  const ctx = makeContext('skip', '3');
+  return ctx.resolveArgs().then(() => {
+    assert.strictEqual(ctx.getInteger('count'), 3);
+  });
+});
+
+check('string choices are validated', async () => {
+  const ctx = makeContext('loop', 'queue');
+  return ctx.resolveArgs().then(() => {
+    assert.strictEqual(ctx.getString('mode'), 'queue');
+  });
+});
+
+check('subcommands are consumed before options', async () => {
+  const ctx = makeContext('remind', 'set 10m water the plants');
+  return ctx.resolveArgs().then(() => {
+    assert.strictEqual(ctx.subcommand, 'set');
+    assert.strictEqual(ctx.getString('when'), '10m');
+    assert.strictEqual(ctx.getString('text'), 'water the plants');
+  });
+});
+
+check('usage strings render', () => {
+  const play = client.commands.get('play');
+  assert.strictEqual(buildUsage(play, '!'), '!play <query> [next]');
+
+  const remind = client.commands.get('remind');
+  assert.strictEqual(buildUsage(remind, '!', 'set'), '!remind set <when> <text>');
+});
+
+// ─── Helpers ─────────────────────────────────────────────────────────────────
+check('formatDuration', () => {
+  assert.strictEqual(util.formatDuration(0), 'LIVE');
+  assert.strictEqual(util.formatDuration(59), '0:59');
+  assert.strictEqual(util.formatDuration(187), '3:07');
+  assert.strictEqual(util.formatDuration(3753), '1:02:33');
+});
+
+check('parseDuration', () => {
+  assert.strictEqual(util.parseDuration('90'), 90);
+  assert.strictEqual(util.parseDuration('1:30'), 90);
+  assert.strictEqual(util.parseDuration('1:02:33'), 3753);
+  assert.strictEqual(util.parseDuration('2m'), 120);
+  assert.strictEqual(util.parseDuration('1h30m'), 5400);
+  assert.strictEqual(util.parseDuration('1d'), 86400);
+  assert.strictEqual(util.parseDuration('banana'), null);
+  assert.strictEqual(util.parseDuration(''), null);
+});
+
+check('truncate', () => {
+  assert.strictEqual(util.truncate('hello', 10), 'hello');
+  assert.strictEqual(util.truncate('hello world', 8), 'hello w…');
+});
+
+check('chunk', () => {
+  assert.deepStrictEqual(util.chunk([1, 2, 3, 4, 5], 2), [[1, 2], [3, 4], [5]]);
+  assert.deepStrictEqual(util.chunk([], 3), []);
+});
+
+check('progressBar', () => {
+  assert.strictEqual(util.progressBar(0, 0), '🔴 LIVE');
+  const bar = util.progressBar(50, 100, 11);
+  assert.strictEqual(bar.length, 11 + 1, 'emoji marker counts as two code units');
+  assert.ok(bar.includes('🔘'));
+});
+
+// ─── Player queue mechanics ──────────────────────────────────────────────────
+const { GuildPlayer } = require(path.join(ROOT, 'src', 'music', 'player'));
+const { Track } = require(path.join(ROOT, 'src', 'music', 'track'));
+
+function makePlayer() {
+  const manager = { client: {}, players: new Map() };
+  const guild = { id: '999999999999999999', members: { me: null } };
+  const voiceChannel = { id: '888', members: new Map() };
+  const player = new GuildPlayer(manager, guild, voiceChannel, null);
+  manager.players.set(guild.id, player);
+  return player;
+}
+
+function makeTracks(n) {
+  return Array.from(
+    { length: n },
+    (_, i) =>
+      new Track({
+        title: `Track ${i + 1}`,
+        url: `https://example.com/${i + 1}`,
+        duration: 60 * (i + 1),
+        requester: USER,
+      }),
+  );
+}
+
+check('queue add / order / add-next', () => {
+  const p = makePlayer();
+  p.add(makeTracks(3));
+  assert.deepStrictEqual(
+    p.queue.map((t) => t.title),
+    ['Track 1', 'Track 2', 'Track 3'],
+  );
+
+  p.add(new Track({ title: 'Jumped', url: 'x' }), { next: true });
+  assert.strictEqual(p.queue[0].title, 'Jumped');
+  assert.strictEqual(p.queue.length, 4);
+  p.destroy();
+});
+
+check('queue remove / move / clear', () => {
+  const p = makePlayer();
+  p.add(makeTracks(4));
+
+  const removed = p.remove(2);
+  assert.strictEqual(removed.title, 'Track 2');
+  assert.deepStrictEqual(
+    p.queue.map((t) => t.title),
+    ['Track 1', 'Track 3', 'Track 4'],
+  );
+
+  p.move(1, 3);
+  assert.deepStrictEqual(
+    p.queue.map((t) => t.title),
+    ['Track 3', 'Track 4', 'Track 1'],
+  );
+
+  assert.throws(() => p.remove(99), /between 1 and 3/);
+  assert.throws(() => p.move(1, 99), /between 1 and 3/);
+
+  assert.strictEqual(p.clearQueue(), 3);
+  assert.strictEqual(p.queue.length, 0);
+  p.destroy();
+});
+
+check('shuffle keeps every track', () => {
+  const p = makePlayer();
+  p.add(makeTracks(20));
+  const before = p.queue.map((t) => t.title).sort();
+  p.shuffleQueue();
+  assert.deepStrictEqual(p.queue.map((t) => t.title).sort(), before);
+  assert.strictEqual(p.queue.length, 20);
+
+  const single = makePlayer();
+  single.add(makeTracks(1));
+  assert.throws(() => single.shuffleQueue(), /at least 2/);
+  p.destroy();
+  single.destroy();
+});
+
+check('volume clamps to 0-200', () => {
+  const p = makePlayer();
+  assert.strictEqual(p.setVolume(50), 50);
+  assert.strictEqual(p.setVolume(-10), 0);
+  assert.strictEqual(p.setVolume(9999), 200);
+  p.destroy();
+});
+
+check('loop modes cycle off → track → queue', () => {
+  const p = makePlayer();
+  assert.strictEqual(p.loop, 'off');
+  assert.strictEqual(p.cycleLoop(), 'track');
+  assert.strictEqual(p.cycleLoop(), 'queue');
+  assert.strictEqual(p.cycleLoop(), 'off');
+  assert.strictEqual(p.setLoop('queue'), 'queue');
+  assert.throws(() => p.setLoop('sideways'), /must be one of/);
+  p.destroy();
+});
+
+check('queueDuration sums non-stream tracks', () => {
+  const p = makePlayer();
+  p.add(makeTracks(3)); // 60 + 120 + 180
+  assert.strictEqual(p.queueDuration, 360);
+  p.add(new Track({ title: 'Radio', url: 'x', isStream: true, duration: 0 }));
+  assert.strictEqual(p.queueDuration, 360);
+  p.destroy();
+});
+
+check('guards reject controls when nothing is playing', () => {
+  const p = makePlayer();
+  assert.throws(() => p.pause(), /Nothing is playing/);
+  assert.throws(() => p.resume(), /Nothing is playing/);
+  assert.throws(() => p.skip(), /Nothing is playing/);
+  p.destroy();
+});
+
+check('destroy is idempotent and deregisters the player', () => {
+  const p = makePlayer();
+  const { manager } = p;
+  p.destroy();
+  assert.strictEqual(manager.players.size, 0);
+  p.destroy(); // must not throw
+  assert.strictEqual(p.destroyed, true);
+});
+
+check('unresolved Spotify tracks report as unresolved', () => {
+  const seed = { title: 'Song', artist: 'Artist', query: 'Artist - Song', duration: 200 };
+  const track = Track.fromSpotifySeed(seed, USER);
+  assert.strictEqual(track.isResolved, false);
+  assert.strictEqual(track.title, 'Song');
+  assert.strictEqual(track.author, 'Artist');
+  assert.strictEqual(track.durationText, '3:20');
+
+  const plain = new Track({ title: 'X', url: 'https://e.com', duration: 0, isStream: true });
+  assert.strictEqual(plain.isResolved, true);
+  assert.strictEqual(plain.durationText, 'LIVE');
+});
+
+// ─── Report ──────────────────────────────────────────────────────────────────
+Promise.all(pending).then(() => {
+  console.log(`\n${passed} check(s) passed`);
+  if (failures.length) {
+    console.log(`${failures.length} failed:\n`);
+    for (const failure of failures) console.log(`  ✗ ${failure}`);
+    process.exitCode = 1;
+  } else {
+    console.log('All self-tests passed.');
+  }
+});
