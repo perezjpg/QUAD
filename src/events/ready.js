@@ -1,8 +1,8 @@
 'use strict';
 
-const { Events, ActivityType, PermissionsBitField, OAuth2Scopes } = require('discord.js');
-const config = require('../config');
+const { Events, PermissionsBitField, OAuth2Scopes } = require('discord.js');
 const logger = require('../core/logger');
+const presence = require('../core/presence');
 
 /** Everything the bot's own commands can need. */
 const REQUIRED_PERMISSIONS = new PermissionsBitField([
@@ -37,10 +37,7 @@ module.exports = {
       `Serving ${guildCount} server${guildCount === 1 ? '' : 's'} · ~${userCount} members`,
     );
 
-    client.user.setPresence({
-      activities: [{ name: `${config.defaultPrefix}help · /play`, type: ActivityType.Listening }],
-      status: 'online',
-    });
+    presence.start(client);
 
     if (guildCount === 0) {
       const invite = client.generateInvite({

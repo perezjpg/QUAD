@@ -6,6 +6,8 @@ const config = require('./config');
 
 const { Client, GatewayIntentBits, Partials, Collection } = require('discord.js');
 const logger = require('./core/logger');
+const presence = require('./core/presence');
+const markov = require('./services/markov');
 const { flushAll } = require('./core/store');
 const { loadCommands } = require('./handlers/commands');
 const { loadEvents } = require('./handlers/events');
@@ -73,6 +75,8 @@ async function main() {
     logger.info(`${signal} received — shutting down.`);
 
     try {
+      presence.stop();
+      markov.flush();
       client.music.destroyAll();
       flushAll();
     } catch (err) {

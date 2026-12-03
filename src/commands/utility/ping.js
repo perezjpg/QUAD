@@ -5,11 +5,35 @@ const embeds = require('../../core/embeds');
 const { formatDuration } = require('../../core/util');
 
 function quality(ms) {
-  if (ms < 0) return '⚪ starting up';
   if (ms < 100) return '🟢 excellent';
   if (ms < 250) return '🟡 fine';
   if (ms < 500) return '🟠 sluggish';
   return '🔴 poor';
+}
+
+function render(ctx, gateway, roundTrip) {
+  const memory = process.memoryUsage().rss / 1024 / 1024;
+  const uptime = formatDuration(Math.floor(process.uptime()));
+
+  return embeds
+    .info(null, '🏓 Pong')
+    .addFields(
+      {
+        name: 'Round trip',
+        value: roundTrip === null ? '`measuring…`' : `\`${roundTrip}ms\` ${quality(roundTrip)}`,
+        inline: true,
+      },
+      {
+        name: 'Gateway',
+        value: gateway < 0 ? '`measuring…`' : `\`${gateway}ms\` ${quality(gateway)}`,
+        inline: true,
+      },
+      { name: 'Uptime', value: `\`${uptime}\``, inline: true },
+      { name: 'Memory', value: `\`${memory.toFixed(0)} MB\``, inline: true },
+      { name: 'Servers', value: `\`${ctx.client.guilds.cache.size}\``, inline: true },
+      { name: 'Active players', value: `\`${ctx.client.music.players.size}\``, inline: true },
+    )
+    .setFooter({ text: `discord.js v${djsVersion} · Node ${process.version}` });
 }
 
 module.exports = {
@@ -22,31 +46,16 @@ module.exports = {
   guildOnly: false,
 
   async execute(ctx) {
-    const started = Date.now();
-    await ctx.deferReply();
-    const roundTrip = Date.now() - started;
     const gateway = Math.round(ctx.client.ws.ping);
 
-    const memory = process.memoryUsage().rss / 1024 / 1024;
-    const uptime = formatDuration(Math.floor(process.uptime()));
-    const players = ctx.client.music.players.size;
+    // Reply straight away rather than deferring, so the answer appears after a
+    // single round trip. Timing that same call gives the latency figure, and
+    // because both readings come off one monotonic clock, a system clock that
+    // disagrees with Discord's cannot distort it.
+    const started = performance.now();
+    await ctx.reply({ embeds: [render(ctx, gateway, null)] });
+    const roundTrip = Math.round(performance.now() - started);
 
-    const embed = embeds
-      .info('', '🏓 Pong')
-      .addFields(
-        { name: 'Round trip', value: `\`${roundTrip}ms\` ${quality(roundTrip)}`, inline: true },
-        {
-          name: 'Gateway',
-          value: gateway < 0 ? '`measuring…`' : `\`${gateway}ms\` ${quality(gateway)}`,
-          inline: true,
-        },
-        { name: 'Uptime', value: `\`${uptime}\``, inline: true },
-        { name: 'Memory', value: `\`${memory.toFixed(0)} MB\``, inline: true },
-        { name: 'Servers', value: `\`${ctx.client.guilds.cache.size}\``, inline: true },
-        { name: 'Active players', value: `\`${players}\``, inline: true },
-      )
-      .setFooter({ text: `discord.js v${djsVersion} · Node ${process.version}` });
-
-    return ctx.editReply({ embeds: [embed] });
+    return ctx.editReply({ embeds: [render(ctx, gateway, roundTrip)] });
   },
 };

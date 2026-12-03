@@ -2,6 +2,7 @@
 
 const { ApplicationCommandOptionType, MessageFlags } = require('discord.js');
 const { UserError } = require('./errors');
+const { t, localeFor } = require('./i18n');
 
 const OptionType = ApplicationCommandOptionType;
 
@@ -68,6 +69,16 @@ class Context {
     this.responded = false;
     /** The message we sent, so editReply() can update it in prefix mode. */
     this.responseMessage = null;
+  }
+
+  /** The language this guild speaks; English outside a guild. */
+  get locale() {
+    return localeFor(this.guild?.id);
+  }
+
+  /** Translate a dotted key in this guild's language. */
+  t(key, vars) {
+    return t(this.locale, key, vars);
   }
 
   // ─── Replying ──────────────────────────────────────────────────────────────

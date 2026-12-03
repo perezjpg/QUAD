@@ -42,17 +42,17 @@ async function runCommand(ctx, command) {
   try {
     // ── Gates ────────────────────────────────────────────────────────────────
     if (command.guildOnly !== false && !ctx.guild) {
-      throw new UserError('That command only works inside a server.');
+      throw new UserError(ctx.t('errors.guildOnly'));
     }
 
     if (command.ownerOnly && !config.ownerIds.includes(ctx.user.id)) {
-      throw new UserError('That command is restricted to the bot owner.');
+      throw new UserError(ctx.t('errors.ownerOnly'));
     }
 
     if (command.userPermissions?.length && ctx.guild) {
       const missing = ctx.member.permissions.missing(command.userPermissions);
       if (missing.length) {
-        throw new UserError(`You need these permissions: **${prettyPermissions(missing)}**.`);
+        throw new UserError(ctx.t('errors.userPermissions', { perms: prettyPermissions(missing) }));
       }
     }
 
@@ -60,13 +60,13 @@ async function runCommand(ctx, command) {
       const me = ctx.guild.members.me;
       const missing = me.permissions.missing(command.botPermissions);
       if (missing.length) {
-        throw new UserError(`I need these permissions: **${prettyPermissions(missing)}**.`);
+        throw new UserError(ctx.t('errors.botPermissions', { perms: prettyPermissions(missing) }));
       }
     }
 
     const remaining = checkCooldown(client, ctx, command);
     if (remaining) {
-      throw new UserError(`Slow down — try that again in **${remaining}s**.`);
+      throw new UserError(ctx.t('errors.cooldown', { seconds: remaining }));
     }
 
     // ── Argument parsing (no-op for slash commands) ──────────────────────────
@@ -91,8 +91,8 @@ async function reportError(ctx, command, err) {
   const embed = expected
     ? embeds.error(err.message, err.title ?? undefined)
     : embeds.error(
-        'Something went wrong running that command. The details are in the bot console.',
-        'Unexpected error',
+        ctx.t('errors.unexpected'),
+        ctx.t('errors.unexpectedTitle'),
       );
 
   const payload = { embeds: [embed], ephemeral: expected ? err.ephemeral : true };

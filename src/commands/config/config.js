@@ -123,6 +123,8 @@ module.exports = {
               { name: 'Autorole', value: 'autoRole' },
               { name: 'Log channel', value: 'logChannel' },
               { name: 'DJ role', value: 'djRole' },
+              { name: 'Level-up messages', value: 'levelUps' },
+              { name: 'Mention replies (imitate)', value: 'markov' },
               { name: 'Custom prefix', value: 'prefix' },
               { name: 'Everything', value: 'all' },
             ),
@@ -281,6 +283,8 @@ module.exports = {
           autoRole: 'Autorole',
           logChannel: 'Logging',
           djRole: 'The DJ role restriction',
+          levelUps: 'Level-up announcements',
+          markov: 'Learning from chat and replying to mentions',
           prefix: `The custom prefix (back to \`${appConfig.defaultPrefix}\`)`,
         };
         return ctx.reply({ embeds: [embeds.success(`${labels[feature]} is now off.`)] });

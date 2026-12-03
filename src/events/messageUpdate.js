@@ -5,6 +5,7 @@ const config = require('../config');
 const embeds = require('../core/embeds');
 const { sendLog } = require('../services/modlog');
 const { truncate } = require('../core/util');
+const snipes = require('../core/snipes');
 
 module.exports = {
   name: Events.MessageUpdate,
@@ -14,6 +15,15 @@ module.exports = {
     if (newMessage.author?.bot) return;
     // Link previews resolving count as an update; ignore those.
     if (oldMessage.content === newMessage.content) return;
+
+    snipes.addEdited(newMessage.channel.id, {
+      before: oldMessage.content,
+      after: newMessage.content,
+      authorId: newMessage.author.id,
+      authorTag: newMessage.author.tag,
+      authorAvatar: newMessage.author.displayAvatarURL(),
+      url: newMessage.url,
+    });
 
     const embed = embeds
       .blank(config.colors.warning)

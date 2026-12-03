@@ -112,6 +112,9 @@ const guilds = new Store('guilds', {
   autoRole: null,
   logChannel: null,
   djRole: null, // when set, only members with it may use disruptive music commands
+  levelUps: true, // announce when someone gains a level
+  locale: null, // null = English; see src/locales/
+  markov: true, // learn from chat and answer a bare mention
 });
 
 /** Warnings, keyed by `${guildId}:${userId}` → { entries: [...] }. */
@@ -123,7 +126,44 @@ const reactionRoles = new Store('reactionroles', {});
 /** Pending reminders, keyed by reminder ID. */
 const reminders = new Store('reminders', {});
 
-const stores = { guilds, warnings, reactionRoles, reminders };
+/** Chat XP, keyed by `${guildId}:${userId}` → { xp, level, messages, lastAward }. */
+const levels = new Store('levels', { xp: 0, level: 0, messages: 0, lastAward: 0 });
+
+/** Coins, keyed by `${guildId}:${userId}` → { balance, lastDaily, streak }. */
+const economy = new Store('economy', { balance: 0, lastDaily: 0, streak: 0 });
+
+/** AFK notes, keyed by `${guildId}:${userId}` → { reason, since }. */
+const afk = new Store('afk', {});
+
+/** Saved queues, keyed by `${guildId}:${name}` → { name, ownerId, tracks, createdAt }. */
+const playlists = new Store('playlists', { tracks: [] });
+
+/** Markov corpus, keyed by guild ID → { lines: [{ a: authorId, t: text }] }. */
+const corpus = new Store('corpus', { lines: [] });
+
+/** Roguelike runs, keyed by `${guildId}:${userId}` → run state. */
+const dungeon = new Store('dungeon', {});
+
+/** Social tallies, keyed by `${guildId}:${userId}` → { given, received, pairs }. */
+const interactions = new Store('interactions', { given: {}, received: {}, pairs: {} });
+
+/** Server marriages, keyed by `${guildId}:${userId}` → { partnerId, since }. */
+const marriages = new Store('marriages', {});
+
+const stores = {
+  guilds,
+  warnings,
+  reactionRoles,
+  reminders,
+  levels,
+  economy,
+  afk,
+  playlists,
+  dungeon,
+  interactions,
+  marriages,
+  corpus,
+};
 
 /** Flush everything to disk (used on shutdown). */
 function flushAll() {

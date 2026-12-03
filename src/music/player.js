@@ -23,8 +23,28 @@ const config = require('../config');
 const logger = require('../core/logger');
 const embeds = require('../core/embeds');
 const ytdlp = require('./ytdlp');
+const { Track } = require('./track');
+const tts = require('../services/tts');
 const { UserError } = require('../core/errors');
 const { formatDuration, truncate, escapeMarkdown, shuffle } = require('../core/util');
+
+/**
+ * ffmpeg filter chains, applied between the input and the output format.
+ * Changing one restarts the current track at its current position, because a
+ * filter graph cannot be swapped into a running ffmpeg process.
+ */
+/** How far into a YouTube mix to look for an unplayed autoplay pick. */
+const AUTOPLAY_LOOKAHEAD = 15;
+
+const FILTERS = {
+  bassboost: 'bass=g=15,dynaudnorm=f=200',
+  nightcore: 'aresample=48000,asetrate=48000*1.25',
+  vaporwave: 'aresample=48000,asetrate=48000*0.8,atempo=1.1',
+  '8d': 'apulsator=hz=0.09',
+  treble: 'treble=g=5',
+  karaoke: 'stereotools=mlev=0.03',
+  earrape: 'acrusher=level_in=4:level_out=8:bits=8:mode=log',
+};
 
 const LOOP_MODES = ['off', 'track', 'queue'];
 const MAX_CONSECUTIVE_FAILURES = 5;
@@ -70,6 +90,14 @@ class GuildPlayer extends EventEmitter {
     this.starting = false;
     this.failureStreak = 0;
     this.seekOffset = 0;
+    /** Active ffmpeg filter name, or null. */
+    this.filter = null;
+    /** When true the idle timer never fires — 24/7 mode. */
+    this.stayConnected = false;
+    /** True while a TTS clip has the voice channel. */
+    this.speaking = false;
+    /** Queue related tracks when the queue runs dry. */
+    this.autoplay = false;
 
     this.connection = null;
     this.subscription = null;
@@ -222,6 +250,10 @@ class GuildPlayer extends EventEmitter {
   async #processQueue() {
     if (this.destroyed || this.starting) return;
 
+    if (!this.queue.length && this.autoplay) {
+      await this.#queueRelated();
+    }
+
     if (!this.queue.length) {
       this.current = null;
       await this.#clearNowPlaying();
@@ -317,16 +349,13 @@ class GuildPlayer extends EventEmitter {
     // -ss before -i is the fast seek; harmless at 0 but skip it anyway.
     if (seekSeconds > 0) args.push('-ss', String(seekSeconds));
 
-    args.push(
-      '-i', input,
-      '-vn',
-      '-analyzeduration', '0',
-      '-loglevel', 'error',
-      '-f', 's16le',
-      '-ar', '48000',
-      '-ac', '2',
-      'pipe:1',
-    );
+    args.push('-i', input, '-vn', '-analyzeduration', '0', '-loglevel', 'error');
+
+    // A filter graph has to sit between the input and the output format.
+    const chain = FILTERS[this.filter];
+    if (chain) args.push('-af', chain);
+
+    args.push('-f', 's16le', '-ar', '48000', '-ac', '2', 'pipe:1');
 
     const ffmpeg = spawn(config.bin.ffmpeg, args, {
       windowsHide: true,
@@ -454,6 +483,113 @@ class GuildPlayer extends EventEmitter {
     return clamped;
   }
 
+  /**
+   * Autoplay: queue something from YouTube's mix for the track that just
+   * finished. The RD<id> mix URL needs no API key, which keeps this working on
+   * a self-hosted bot. Failure is silent — autoplay is a nicety, not a promise.
+   */
+  async #queueRelated() {
+    const seed = this.history[0];
+    const id = seed?.url?.match(/(?:v=|youtu\.be\/)([\w-]{11})/)?.[1];
+    if (!id) return false;
+
+    try {
+      const mix = await ytdlp.getPlaylist(
+        `https://www.youtube.com/watch?v=${id}&list=RD${id}`,
+        AUTOPLAY_LOOKAHEAD,
+      );
+
+      // Skip anything still in history so autoplay does not loop a pair of songs.
+      const recent = new Set(this.history.map((t) => t.url).filter(Boolean));
+      const next = mix.entries.find((data) => data.url && !recent.has(data.url));
+      if (!next) return false;
+
+      const track = new Track({ ...next, requester: seed.requester });
+      this.queue.push(track);
+      this.#announce(embeds.music(`Queued ${track.link} to keep things going.`, '🎲 Autoplay'));
+      return true;
+    } catch (err) {
+      logger.debug(`[music:${this.guild.id}] autoplay lookup failed: ${err.message}`);
+      return false;
+    }
+  }
+
+  /**
+   * Say something out loud, then hand the channel back to whatever was playing.
+   *
+   * The clips run on their own AudioPlayer: sharing the music one would make
+   * its Idle handler mistake the end of a clip for the end of a track and skip
+   * the queue forward.
+   */
+  async speak(text, lang = 'en') {
+    if (this.speaking) throw new UserError('I am already speaking. Give me a moment.');
+    if (!this.connection) throw new UserError('I am not in a voice channel.');
+
+    const { clips } = tts.clipsFor(text, lang);
+    if (!clips.length) throw new UserError('There is nothing there to read out.');
+
+    this.speaking = true;
+    const wasPlaying = this.playing;
+    if (wasPlaying) this.audioPlayer.pause();
+
+    const voice = createAudioPlayer();
+    const spawned = [];
+    let subscription = null;
+
+    try {
+      subscription = this.connection.subscribe(voice);
+
+      for (const url of clips) {
+        const { resource, process } = tts.resourceFor(url);
+        spawned.push(process);
+        voice.play(resource);
+        await entersState(voice, AudioPlayerStatus.Playing, 15_000);
+        await entersState(voice, AudioPlayerStatus.Idle, 180_000);
+      }
+    } finally {
+      voice.stop(true);
+      subscription?.unsubscribe();
+      for (const process of spawned) process.kill('SIGKILL');
+
+      // Re-subscribe the music player even if a clip failed, or the channel
+      // would be left silent with a paused queue.
+      this.subscription = this.connection.subscribe(this.audioPlayer);
+      if (wasPlaying) this.audioPlayer.unpause();
+      this.speaking = false;
+    }
+
+    return wasPlaying;
+  }
+
+  /**
+   * Apply an audio filter, or clear it with null. Restarts the current track
+   * where it left off, since ffmpeg cannot change its filter graph mid-stream.
+   */
+  async setFilter(name) {
+    if (name && !FILTERS[name]) {
+      throw new UserError(`Unknown filter. Try one of: ${Object.keys(FILTERS).join(', ')}.`);
+    }
+
+    this.filter = name || null;
+    if (!this.current) return this.filter;
+
+    // A live stream has no meaningful position to return to.
+    const resumeAt = this.current.isStream ? 0 : this.position;
+    this.seeking = true;
+    this.audioPlayer.stop(true);
+    this.#killProcesses();
+
+    try {
+      await this.#playTrack(this.current, resumeAt);
+    } catch (err) {
+      this.seeking = false;
+      this.skipping = true;
+      this.#handleTrackEnd().catch(() => {});
+      throw err instanceof UserError ? err : new UserError('That filter broke playback on this track.');
+    }
+    return this.filter;
+  }
+
   setLoop(mode) {
     if (!LOOP_MODES.includes(mode)) {
       throw new UserError(`Loop mode must be one of: ${LOOP_MODES.join(', ')}.`);
@@ -540,6 +676,7 @@ class GuildPlayer extends EventEmitter {
 
   #startIdleTimer() {
     this.#clearIdleTimer();
+    if (this.stayConnected) return;
     const seconds = config.music.leaveOnIdleSeconds;
     if (!seconds || seconds <= 0) return;
 
@@ -643,4 +780,4 @@ class GuildPlayer extends EventEmitter {
   }
 }
 
-module.exports = { GuildPlayer, LOOP_MODES, controlRow, formatDuration };
+module.exports = { GuildPlayer, LOOP_MODES, FILTERS, controlRow, formatDuration };

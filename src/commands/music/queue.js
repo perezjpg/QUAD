@@ -15,7 +15,7 @@ const PER_PAGE = 10;
 const PAGE_TIMEOUT = 120_000;
 
 function buildPage(player, pages, index) {
-  const embed = embeds.music('', '📜 Queue');
+  const embed = embeds.music(null, '📜 Queue');
   const lines = [];
 
   if (player.current) {

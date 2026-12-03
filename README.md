@@ -137,9 +137,10 @@ Welcome and goodbye messages support `{user}`, `{username}`, `{tag}`, `{displayn
 
 Both forms run the same code. The text form maps words onto the same named arguments:
 
-```
+```text
 /play query:never gonna give you up
 !play never gonna give you up
+```
 ```
 
 Quoting is only needed to keep a multi-word value out of the *next* argument:
@@ -162,15 +163,15 @@ Everything lives in `.env`. Only the first two are required.
 | --- | --- | --- |
 | `DISCORD_TOKEN` | — | Bot token. **Required.** |
 | `CLIENT_ID` | — | Application ID. **Required.** |
-| `GUILD_ID` | _(blank)_ | Register slash commands to one server, instantly. |
+| `GUILD_ID` | *(blank)* | Register slash commands to one server, instantly. |
 | `DEFAULT_PREFIX` | `!` | Prefix for servers that have not set their own. |
-| `OWNER_IDS` | _(blank)_ | Comma-separated user IDs for owner-only commands. |
-| `SPOTIFY_CLIENT_ID` / `SPOTIFY_CLIENT_SECRET` | _(blank)_ | Enables Spotify links. |
+| `OWNER_IDS` | *(blank)* | Comma-separated user IDs for owner-only commands. |
+| `SPOTIFY_CLIENT_ID` / `SPOTIFY_CLIENT_SECRET` | *(blank)* | Enables Spotify links. |
 | `LEAVE_ON_IDLE_SECONDS` | `300` | Leave an idle/empty channel after this long. `0` disables. |
 | `DEFAULT_VOLUME` | `100` | Starting volume, 0–200. |
 | `MAX_PLAYLIST_SIZE` | `200` | Cap on tracks added from one playlist. |
-| `FFMPEG_PATH` / `YTDLP_PATH` | _(bundled)_ | Override the auto-installed binaries. |
-| `YTDLP_COOKIES` | _(blank)_ | Path to a `cookies.txt`, if YouTube starts demanding sign-in. |
+| `FFMPEG_PATH` / `YTDLP_PATH` | *(bundled)* | Override the auto-installed binaries. |
+| `YTDLP_COOKIES` | *(blank)* | Path to a `cookies.txt`, if YouTube starts demanding sign-in. |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn`, `error` or `silent`. |
 
 ---

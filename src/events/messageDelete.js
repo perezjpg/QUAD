@@ -6,6 +6,7 @@ const embeds = require('../core/embeds');
 const { sendLog } = require('../services/modlog');
 const { truncate } = require('../core/util');
 const { reactionRoles } = require('../core/store');
+const snipes = require('../core/snipes');
 
 module.exports = {
   name: Events.MessageDelete,
@@ -16,6 +17,14 @@ module.exports = {
 
     if (!message.guild || message.partial) return;
     if (message.author?.bot) return;
+
+    snipes.addDeleted(message.channel.id, {
+      content: message.content,
+      authorId: message.author.id,
+      authorTag: message.author.tag,
+      authorAvatar: message.author.displayAvatarURL(),
+      attachments: message.attachments.map((a) => a.name),
+    });
 
     const embed = embeds
       .blank(config.colors.error)
