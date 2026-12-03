@@ -11,6 +11,7 @@ const { t, localeFor } = require('../core/i18n');
 const { awardMessageXp } = require('../services/leveling');
 const afkService = require('../services/afk');
 const markov = require('../services/markov');
+const customCommands = require('../services/customcommands');
 
 /** Per person, so two people can talk to it at once but neither can spam it. */
 const MENTION_COOLDOWN_MS = 3_000;
@@ -127,6 +128,17 @@ module.exports = {
     const command = findCommand(client, invokedAs);
 
     if (!command) {
+      const entry = message.guild && message.member && customCommands.find(message.guild.id, invokedAs);
+      if (entry) {
+        return message.channel
+          .send({
+            content: customCommands.render(entry, message.member),
+            // Only the person who ran it can be pinged, never @everyone or roles.
+            allowedMentions: { users: [message.author.id] },
+          })
+          .catch(() => {});
+      }
+
       // After a mention, anything that is not a command is someone talking to
       // the bot. Prefix commands stay silent on a typo, as they always have.
       if (matched.viaMention) await replyWithMarkov(message, matched.body);

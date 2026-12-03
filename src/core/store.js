@@ -150,8 +150,12 @@ const interactions = new Store('interactions', { given: {}, received: {}, pairs:
 /** Server marriages, keyed by `${guildId}:${userId}` → { partnerId, since }. */
 const marriages = new Store('marriages', {});
 
+/** Custom text commands, keyed by guild ID → { commands: { name: { response, createdBy, createdAt } } }. */
+const customCommands = new Store('customcommands', { commands: {} });
+
 const stores = {
   guilds,
+  customCommands,
   warnings,
   reactionRoles,
   reminders,

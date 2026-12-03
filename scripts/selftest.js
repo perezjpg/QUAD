@@ -211,6 +211,39 @@ check('subcommands are consumed before options', async () => {
   });
 });
 
+check('customcommand add takes the rest of the line as the response', async () => {
+  const ctx = makeContext('customcommand', 'add rules Read #rules first, {user}!');
+  return ctx.resolveArgs().then(() => {
+    assert.strictEqual(ctx.subcommand, 'add');
+    assert.strictEqual(ctx.getString('name'), 'rules');
+    assert.strictEqual(ctx.getString('response'), 'Read #rules first, {user}!');
+  });
+});
+
+check('custom commands save, render, validate and delete', () => {
+  const custom = require(path.join(ROOT, 'src', 'services', 'customcommands'));
+  const { customCommands } = require(path.join(ROOT, 'src', 'core', 'store'));
+  const guildId = 'selftest-guild';
+  const taken = (name) => client.commands.has(name) || client.aliases.has(name);
+
+  try {
+    assert.strictEqual(custom.add(guildId, 'Rules', 'Hi {user}', USER.id, taken), null);
+    assert.ok(custom.find(guildId, 'rules'), 'names are case insensitive');
+
+    const member = { id: USER.id, user: USER, guild: { name: 'Test', memberCount: 3 } };
+    assert.strictEqual(custom.render(custom.find(guildId, 'rules'), member), `Hi <@${USER.id}>`);
+
+    assert.match(custom.add(guildId, 'play', 'x', USER.id, taken), /built-in/);
+    assert.match(custom.add(guildId, 'bad name', 'x', USER.id, taken), /letters, numbers/);
+    assert.match(custom.add(guildId, 'empty', '   ', USER.id, taken), /empty/);
+
+    assert.strictEqual(custom.remove(guildId, 'rules'), true);
+    assert.strictEqual(custom.remove(guildId, 'rules'), false);
+  } finally {
+    customCommands.delete(guildId);
+  }
+});
+
 check('usage strings render', () => {
   const play = client.commands.get('play');
   assert.strictEqual(buildUsage(play, '!'), '!play <query> [next]');
