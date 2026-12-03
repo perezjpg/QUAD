@@ -7,6 +7,7 @@
   "scripts": {
     "start": "node src/index.js",
     "dev": "node --watch src/index.js",
+    "panel": "node panel/server.js",
     "deploy": "node src/deploy-commands.js",
     "deploy:clear": "node src/deploy-commands.js --clear",
     "doctor": "node scripts/doctor.js",

@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>QUAD Panel</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <div class="layout">
+    <nav class="sidebar">
+      <div class="brand"><div class="brand-mark"></div>QUAD Panel</div>
+      <button class="nav-btn active" data-page="dashboard">Dashboard</button>
+      <button class="nav-btn" data-page="console">Console</button>
+      <button class="nav-btn" data-page="custom">Custom commands</button>
+      <div class="sidebar-foot"><button class="btn btn-sm btn-block" id="logout">Log out</button></div>
+    </nav>
+
+    <main class="main">
+      <section id="page-dashboard">
+        <div class="section-head">
+          <h2>Dashboard</h2>
+          <span class="pill" id="state">…</span>
+        </div>
+        <div class="grid grid-4">
+          <div class="card"><div class="stat-label">Bot</div><div class="stat-value" id="s-tag">…</div><div class="muted" id="s-uptime"></div></div>
+          <div class="card"><div class="stat-label">Servers</div><div class="stat-value" id="s-guilds">…</div><div class="muted" id="s-members"></div></div>
+          <div class="card"><div class="stat-label">CPU</div><div class="stat-value" id="s-cpu">…</div><div class="muted">100% = 1 core</div></div>
+          <div class="card"><div class="stat-label">Memory</div><div class="stat-value" id="s-ram">…</div><div class="muted" id="s-ping"></div></div>
+        </div>
+        <div class="grid grid-2">
+          <div class="card">
+            <h3>Controls</h3>
+            <div class="btn-row">
+              <button class="btn btn-primary" id="b-start">Start</button>
+              <button class="btn btn-accent" id="b-restart">Restart</button>
+              <button class="btn btn-danger" id="b-stop">Stop</button>
+            </div>
+            <label class="check"><input type="checkbox" id="autorestart"> Restart by itself if it crashes</label>
+            <div class="btn-row" style="margin-top:14px">
+              <button class="btn" id="b-deploy">Update slash commands</button>
+            </div>
+            <p class="small muted">Run this after adding or renaming a command. Discord can take up to an hour to show changes everywhere.</p>
+          </div>
+          <div class="card">
+            <div class="section-head" style="margin-bottom:8px">
+              <h3 style="margin:0">Last 30 minutes</h3>
+              <div class="legend"><span style="--c:var(--teal)">CPU</span><span style="--c:var(--purple)">RAM</span></div>
+            </div>
+            <canvas class="chart" id="chart"></canvas>
+          </div>
+        </div>
+      </section>
+
+      <section id="page-console" class="hidden">
+        <div class="section-head">
+          <h2>Console</h2>
+          <label class="check" style="margin:0"><input type="checkbox" id="follow" checked> Follow new lines</label>
+        </div>
+        <div class="console" id="console"></div>
+      </section>
+
+      <section id="page-custom" class="hidden">
+        <div class="section-head">
+          <h2>Custom commands</h2>
+          <select id="guild" aria-label="Server"></select>
+        </div>
+        <div class="grid grid-2" style="margin-top:0">
+          <div class="card" style="padding:4px 6px; overflow-x:auto">
+            <table>
+              <thead><tr><th>Name</th><th>Reply</th><th></th></tr></thead>
+              <tbody id="custom-rows"></tbody>
+            </table>
+          </div>
+          <form class="card form" id="custom-form">
+            <h3 style="margin:0">Add or change</h3>
+            <label>Name <input id="c-name" maxlength="32" placeholder="rules" required></label>
+            <label>Reply <textarea id="c-response" maxlength="2000" placeholder="Read #rules first, {user}!" required></textarea></label>
+            <p class="small muted" style="margin:0">Placeholders: {user}, {username}, {displayname}, {server}, {membercount}</p>
+            <button class="btn btn-primary" type="submit">Save</button>
+          </form>
+        </div>
+      </section>
+    </main>
+  </div>
+  <div id="toasts"></div>
+  <script src="/app.js"></script>
+</body>
+</html>

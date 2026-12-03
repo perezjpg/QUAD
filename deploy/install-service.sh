@@ -4,6 +4,9 @@
 set -euo pipefail
 
 BOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+# With --panel the web panel runs instead, and it starts and watches the bot.
+ENTRY="src/index.js"
+if [ "${1:-}" = "--panel" ]; then ENTRY="panel/server.js"; fi
 BOT_USER="$(id -un)"
 NODE_BIN="$(command -v node)"
 
@@ -22,7 +25,7 @@ Wants=network-online.target
 Type=simple
 User=$BOT_USER
 WorkingDirectory=$BOT_DIR
-ExecStart=$NODE_BIN src/index.js
+ExecStart=$NODE_BIN $ENTRY
 Restart=always
 RestartSec=10
 Environment=NODE_ENV=production

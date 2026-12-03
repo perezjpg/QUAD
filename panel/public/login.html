@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>QUAD Panel</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <div class="login-wrap">
+    <form class="card login form" id="form">
+      <div class="brand"><div class="brand-mark"></div>QUAD Panel</div>
+      <label>Password <input type="password" id="password" autocomplete="current-password" autofocus required></label>
+      <p class="error-text" id="error"></p>
+      <button class="btn btn-primary btn-block" type="submit">Log in</button>
+    </form>
+  </div>
+  <script>
+    document.getElementById('form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const res = await fetch('/api/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password: document.getElementById('password').value }),
+      });
+      if (res.ok) return (location.href = '/');
+      const data = await res.json().catch(() => ({}));
+      document.getElementById('error').textContent = data.error || 'Could not log in.';
+    });
+  </script>
+</body>
+</html>

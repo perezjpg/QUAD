@@ -68,6 +68,23 @@ and restarts itself if it crashes:
 bash deploy/install-service.sh
 ```
 
+## Web panel (optional)
+
+The panel lets you start, stop and restart the bot, read its console, see CPU and memory,
+and edit custom commands from any phone or computer on your network.
+
+1. Add `PANEL_PASSWORD=something_long` to `.env` on the Pi.
+2. Install the service with the panel instead of the plain bot:
+
+   ```bash
+   bash deploy/install-service.sh --panel
+   ```
+
+3. Open `http://raspberrypi.local:3030` on any device on your Wi Fi.
+
+The panel starts the bot by itself and restarts it if it crashes. Do not forward port 3030 on
+your router. Keep the panel on your home network only.
+
 ## Everyday commands
 
 | What | Command |

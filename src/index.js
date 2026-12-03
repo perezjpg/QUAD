@@ -13,6 +13,7 @@ const { loadCommands } = require('./handlers/commands');
 const { loadEvents } = require('./handlers/events');
 const { PlayerManager } = require('./music/manager');
 const { startReminderLoop } = require('./services/reminders');
+const { attachPanelIpc } = require('./core/panel-ipc');
 
 const BANNER = String.raw`
   ___  _   _   _   ___    ___      _
@@ -90,6 +91,7 @@ async function main() {
 
   process.on('SIGINT', () => shutdown('SIGINT'));
   process.on('SIGTERM', () => shutdown('SIGTERM'));
+  attachPanelIpc(client, shutdown);
 
   process.on('unhandledRejection', (reason) => {
     logger.error('Unhandled promise rejection:', reason);
