@@ -6,6 +6,7 @@ const embeds = require('../core/embeds');
 const { warnings } = require('../core/store');
 const { UserError } = require('../core/errors');
 const { sendLog } = require('./modlog');
+const shield = require('./shield');
 const { truncate } = require('../core/util');
 
 /**
@@ -118,7 +119,53 @@ function clearWarnings(guildId, userId) {
   return count;
 }
 
+// ─── Automatic punishments ───────────────────────────────────────────────────
+
+const MAX_TIMEOUT_MINUTES = 28 * 24 * 60;
+
+/**
+ * Apply the server's escalation rule for exactly this many warnings, if one
+ * exists. Fires once, at the moment the count reaches the threshold.
+ * Returns a short description of what happened, or null.
+ */
+async function escalate(guild, member, total, actor) {
+  const rule = shield.get(guild.id).escalation.find((r) => r.warns === total);
+  if (!rule || !member) return null;
+
+  const me = guild.members.me;
+  if (member.id === guild.ownerId || member.roles.highest.position >= me.roles.highest.position) {
+    return null; // outranks the bot, nothing it could do
+  }
+
+  const reason = `Automatic: reached ${total} warnings`;
+  const audit = `QUAD escalation: ${total} warnings`;
+  let done;
+  try {
+    if (rule.action === 'timeout') {
+      const minutes = Math.min(rule.minutes || 60, MAX_TIMEOUT_MINUTES);
+      await member.timeout(minutes * 60_000, audit);
+      done = `timed out for ${minutes} minutes`;
+    } else if (rule.action === 'kick') {
+      await notifyTarget(member, { guild, action: 'kicked', reason });
+      await member.kick(audit);
+      done = 'kicked';
+    } else if (rule.action === 'ban') {
+      await notifyTarget(member, { guild, action: 'banned', reason });
+      await guild.bans.create(member.id, { reason: audit });
+      done = 'banned';
+    } else {
+      return null;
+    }
+  } catch (err) {
+    return `escalation failed: ${err.message}`;
+  }
+
+  await logAction({ guild, user: actor }, { action: `Auto ${rule.action}`, target: member, reason, color: config.colors.error });
+  return done;
+}
+
 module.exports = {
+  escalate,
   assertActionable,
   auditReason,
   notifyTarget,

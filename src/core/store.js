@@ -211,9 +211,17 @@ const marriages = new Store('marriages', {});
 /** Custom text commands, keyed by guild ID → { commands: { name: { response, createdBy, createdAt } } }. */
 const customCommands = new Store('customcommands', { commands: {} });
 
+/** Temporary bans, keyed by `${guildId}:${userId}` → { guildId, userId, tag, until, reason }. */
+const tempbans = new Store('tempbans', {});
+
+/** People who passed verification, keyed by `${guildId}:${userId}` → { at }. */
+const verified = new Store('verified', {});
+
 const stores = {
   guilds,
   customCommands,
+  tempbans,
+  verified,
   warnings,
   reactionRoles,
   reminders,

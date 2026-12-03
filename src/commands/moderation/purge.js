@@ -7,6 +7,16 @@ const { sendLog } = require('../../services/modlog');
 const { UserError } = require('../../core/errors');
 
 const TWO_WEEKS = 14 * 24 * 60 * 60 * 1000;
+const LINK = /https?:\/\/\S+|discord\.gg\/\S+/i;
+
+/** The `only` filters. */
+const ONLY = {
+  bots: (m) => m.author.bot,
+  humans: (m) => !m.author.bot,
+  links: (m) => LINK.test(m.content),
+  files: (m) => m.attachments.size > 0,
+  embeds: (m) => m.embeds.length > 0,
+};
 
 module.exports = {
   data: new SlashCommandBuilder()
@@ -19,6 +29,18 @@ module.exports = {
         .setRequired(true)
         .setMinValue(1)
         .setMaxValue(100),
+    )
+    .addStringOption((o) =>
+      o
+        .setName('only')
+        .setDescription('Only delete one kind of message')
+        .addChoices(
+          { name: 'Bots', value: 'bots' },
+          { name: 'Humans', value: 'humans' },
+          { name: 'Links', value: 'links' },
+          { name: 'Images and files', value: 'files' },
+          { name: 'Embeds', value: 'embeds' },
+        ),
     )
     .addUserOption((o) =>
       o.setName('from').setDescription('Only delete messages from this member'),
@@ -41,6 +63,7 @@ module.exports = {
     const amount = ctx.getInteger('amount', true);
     const from = ctx.getUser('from');
     const contains = ctx.getString('contains');
+    const only = ctx.getString('only');
 
     await ctx.deferReply({ ephemeral: true });
 
@@ -53,6 +76,7 @@ module.exports = {
       if (message.pinned) return false;
       if (from && message.author.id !== from.id) return false;
       if (contains && !message.content.toLowerCase().includes(contains.toLowerCase())) return false;
+      if (only && !ONLY[only](message)) return false;
       return true;
     });
 
@@ -65,6 +89,7 @@ module.exports = {
     const deleted = await ctx.channel.bulkDelete(targets, true);
 
     const filters = [
+      only ? `only ${only}` : null,
       from ? `from ${from.tag}` : null,
       contains ? `containing "${contains}"` : null,
     ].filter(Boolean);

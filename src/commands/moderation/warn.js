@@ -9,6 +9,7 @@ const {
   logAction,
   addWarning,
   getWarnings,
+  escalate,
 } = require('../../services/moderation');
 
 module.exports = {
@@ -52,16 +53,17 @@ module.exports = {
       ],
     });
 
-    return ctx.reply({
-      embeds: [
-        embeds
-          .success(`Warned **${target.user.tag}** — they now have **${total}** warning${total === 1 ? '' : 's'}.`)
-          .addFields(
-            { name: 'Reason', value: reason },
-            { name: 'Warning ID', value: `\`${entry.id}\``, inline: true },
-          )
-          .setFooter({ text: notified ? 'They were sent a DM.' : 'Their DMs are closed.' }),
-      ],
-    });
+    const escalated = await escalate(ctx.guild, target, total, ctx.user);
+
+    const embed = embeds
+      .success(`Warned **${target.user.tag}** — they now have **${total}** warning${total === 1 ? '' : 's'}.`)
+      .addFields(
+        { name: 'Reason', value: reason },
+        { name: 'Warning ID', value: `\`${entry.id}\``, inline: true },
+      )
+      .setFooter({ text: notified ? 'They were sent a DM.' : 'Their DMs are closed.' });
+    if (escalated) embed.addFields({ name: 'Automatic action', value: escalated, inline: true });
+
+    return ctx.reply({ embeds: [embed] });
   },
 };

@@ -218,6 +218,88 @@ check('JSON data files migrate into SQLite once', () => {
   assert.ok(database().isOpen);
 });
 
+// ─── SHIELD ──────────────────────────────────────────────────────────────────
+const shieldSvc = require(path.join(ROOT, 'src', 'services', 'shield'));
+const automod = require(path.join(ROOT, 'src', 'services', 'automod'));
+
+function fakeMessage(content, { users = 0, roles = 0, everyone = false } = {}) {
+  return {
+    content,
+    mentions: { users: { size: users }, roles: { size: roles }, everyone },
+  };
+}
+
+check('shield settings merge defaults and persist changes', () => {
+  const id = 'selftest-shield';
+  const fresh = shieldSvc.get(id);
+  assert.strictEqual(fresh.automod.spam.on, false);
+  assert.strictEqual(fresh.automod.spam.messages, 6);
+  shieldSvc.update(id, (s) => {
+    s.automod.links.on = true;
+    s.automod.links.allow.push('youtube.com');
+  });
+  const after = shieldSvc.get(id);
+  assert.strictEqual(after.automod.links.on, true);
+  assert.deepStrictEqual(after.automod.links.allow, ['youtube.com']);
+  assert.strictEqual(after.automod.spam.messages, 6, 'untouched defaults survive');
+});
+
+check('automod catches each filter and respects limits', () => {
+  const s = shieldSvc.get('nobody');
+  for (const f of shieldSvc.FILTERS) s.automod[f].on = true;
+  s.automod.words.list = ['badword', 'two words'];
+  s.automod.links.allow = ['youtube.com'];
+  const calm = { times: [Date.now()], repeats: 1 };
+
+  const hit = (content, opts, memory = calm) => automod.evaluate(fakeMessage(content, opts), s, memory)?.filter ?? null;
+  assert.strictEqual(hit('hello there'), null);
+  assert.strictEqual(hit('you BADWORD!'), 'words');
+  assert.strictEqual(hit('badwords are fine'), null, 'whole words only');
+  assert.strictEqual(hit('say two words now'), 'words');
+  assert.strictEqual(hit('join discord.gg/abc123'), 'invites');
+  assert.strictEqual(hit('see https://evil.example/x'), 'links');
+  assert.strictEqual(hit('see https://www.youtube.com/watch?v=1'), null, 'allowed site');
+  assert.strictEqual(hit('see https://music.youtube.com/x'), null, 'allowed subdomain');
+  assert.strictEqual(hit('hi', { users: 6 }), 'mentions');
+  assert.strictEqual(hit('hi', { users: 5 }), null);
+  const now = Date.now();
+  assert.strictEqual(hit('hi', {}, { times: Array.from({ length: 7 }, () => now), repeats: 1 }), 'spam');
+  assert.strictEqual(hit('hi', {}, { times: [now], repeats: 3 }), 'duplicates');
+});
+
+check('automod hostAllowed only trusts real subdomains', () => {
+  assert.ok(automod.hostAllowed('youtube.com', ['youtube.com']));
+  assert.ok(automod.hostAllowed('m.youtube.com', ['youtube.com']));
+  assert.ok(!automod.hostAllowed('notyoutube.com', ['youtube.com']));
+});
+
+check('tempbans are lifted once they expire', async () => {
+  const tempbans = require(path.join(ROOT, 'src', 'services', 'tempbans'));
+  const removed = [];
+  const guild = {
+    id: 'selftest-tb',
+    bans: { remove: async (id) => removed.push(id) },
+    channels: { cache: new Map() },
+  };
+  const client = { guilds: { cache: new Map([[guild.id, guild]]) } };
+  tempbans.schedule(guild.id, { id: 'u1', tag: 'one' }, Date.now() - 1000, 'old');
+  tempbans.schedule(guild.id, { id: 'u2', tag: 'two' }, Date.now() + 60_000, 'later');
+  await tempbans.tick(client);
+  assert.deepStrictEqual(removed, ['u1']);
+  assert.strictEqual(tempbans.cancel(guild.id, 'u2'), true, 'the future one is still scheduled');
+});
+
+check('every event file loads, including grouped ones', () => {
+  const { loadEvents } = require(path.join(ROOT, 'src', 'handlers', 'events'));
+  const names = [];
+  const fake = { on: (name) => names.push(name), once: (name) => names.push(name) };
+  loadEvents(fake);
+  const { Events } = require('discord.js');
+  for (const name of [Events.GuildRoleUpdate, Events.ChannelUpdate, Events.GuildMemberUpdate, Events.GuildBanAdd, Events.VoiceStateUpdate]) {
+    assert.ok(names.includes(name), `${name} not registered`);
+  }
+});
+
 // ─── Prefix argument parsing ─────────────────────────────────────────────────
 const USER = { id: '111111111111111111', username: 'tester', tag: 'tester#0001', bot: false };
 
@@ -313,6 +395,20 @@ check('custom commands save, render, validate and delete', () => {
   } finally {
     customCommands.delete(guildId);
   }
+});
+
+check('purge only filter parses from a prefix command', async () => {
+  const ctx = makeContext('purge', '20 bots');
+  return ctx.resolveArgs().then(() => {
+    assert.strictEqual(ctx.getInteger('amount'), 20);
+    assert.strictEqual(ctx.getString('only'), 'bots');
+  });
+});
+
+check('an optional choice that does not match passes the word on', async () => {
+  // `spam` is not an `only` choice, so it moves on to the `from` member slot.
+  const ctx = makeContext('purge', '20 spam');
+  return assert.rejects(ctx.resolveArgs(), /user matching `spam`/);
 });
 
 check('usage strings render', () => {

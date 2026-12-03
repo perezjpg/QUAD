@@ -46,6 +46,6 @@ module.exports = {
       });
     }
 
-    await sendLog(message.guild, embed);
+    await sendLog(message.guild, embed, 'messages');
   },
 };

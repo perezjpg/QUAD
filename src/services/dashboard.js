@@ -19,11 +19,14 @@ const {
 const config = require('../config');
 const { guilds } = require('../core/store');
 const { MODULES, MODULE_KEYS, isEnabled, setEnabled } = require('../core/modules');
+const shield = require('./shield');
+const { LABELS } = require('./automod');
 
 const PAGES = {
   quick: { label: 'Quick setup', emoji: '⚡', blurb: 'Quadrants, logs, welcome and autorole on one screen' },
   overview: { label: 'Overview', emoji: '📊', blurb: 'Everything at a glance' },
   modules: { label: 'Quadrants', emoji: '🧩', blurb: 'Turn SHIELD, PULSE, NEXUS and ARENA on or off' },
+  shield: { label: 'SHIELD protection', emoji: '🛡️', blurb: 'AutoMod filters and raid guard' },
   channels: { label: 'Channels', emoji: '#️⃣', blurb: 'Logs, welcome and goodbye channels' },
   roles: { label: 'Roles', emoji: '🎭', blurb: 'Autorole and DJ role' },
 };
@@ -125,6 +128,31 @@ function render(guild, page = 'overview') {
       rows.push(moduleButtons(guild.id));
       break;
 
+    case 'shield': {
+      const sh = shield.get(guild.id);
+      const buttons = [...shield.FILTERS, 'raid'].map((key) => {
+        const on = key === 'raid' ? sh.raid.on : sh.automod[key].on;
+        return new ButtonBuilder()
+          .setCustomId(`dash:shield:${key}`)
+          .setLabel(key === 'raid' ? 'Raid guard' : LABELS[key])
+          .setStyle(on ? ButtonStyle.Success : ButtonStyle.Secondary);
+      });
+      embed.setDescription(
+        'Green is on. Members with **Manage Messages** are never filtered.\n' +
+          `On a hit QUAD deletes the message${sh.automod.action === 'delete' ? '' : ` and will **${sh.automod.action}**`}.\n\n` +
+          'Fine tune limits, blocked words, allowed sites and escalation with `/automod`. ' +
+          'Set up a verify button with `/verify setup` and split logs with `/logs`.',
+      );
+      if (!isEnabled(guild.id, 'shield')) {
+        embed.addFields({ name: '🔴 SHIELD is offline', value: 'Turn it on in Quadrants, or none of this runs.' });
+      }
+      rows.push(
+        new ActionRowBuilder().addComponents(buttons.slice(0, 4)),
+        new ActionRowBuilder().addComponents(buttons.slice(4)),
+      );
+      break;
+    }
+
     case 'channels':
       embed.setDescription(
         `**Logs** ${channel(s.logChannel)}\n**Welcome** ${channel(s.welcomeChannel)}\n` +
@@ -171,6 +199,12 @@ function apply(guild, interaction, page) {
 
   if (kind === 'page') return interaction.values[0];
   if (kind === 'toggle') setEnabled(guild.id, target, !isEnabled(guild.id, target));
+  if (kind === 'shield') {
+    shield.update(guild.id, (s) => {
+      const item = target === 'raid' ? s.raid : s.automod[target];
+      item.on = !item.on;
+    });
+  }
   if (kind === 'channel') guilds.set(guild.id, { [target]: interaction.values[0] ?? null });
   if (kind === 'role') {
     const picked = interaction.values[0] ? guild.roles.cache.get(interaction.values[0]) : null;

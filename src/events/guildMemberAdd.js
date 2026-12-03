@@ -8,12 +8,15 @@ const { guilds } = require('../core/store');
 const { formatTemplate } = require('../services/greetings');
 const { sendLog } = require('../services/modlog');
 const { isEnabled } = require('../core/modules');
+const automod = require('../services/automod');
 const { timestamp } = require('../core/util');
 
 module.exports = {
   name: Events.GuildMemberAdd,
 
   async execute(member) {
+    if (await automod.handleJoin(member)) return; // kicked by anti raid
+
     const settings = guilds.get(member.guild.id);
     const me = member.guild.members.me;
     const nexus = isEnabled(member.guild.id, 'nexus');
@@ -73,6 +76,7 @@ module.exports = {
         })
         .setFooter({ text: `ID: ${member.id}` })
         .setTimestamp(),
+      'members',
     );
   },
 };

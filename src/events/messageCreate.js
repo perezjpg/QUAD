@@ -13,6 +13,7 @@ const afkService = require('../services/afk');
 const markov = require('../services/markov');
 const customCommands = require('../services/customcommands');
 const { isEnabled } = require('../core/modules');
+const automod = require('../services/automod');
 
 /** Per person, so two people can talk to it at once but neither can spam it. */
 const MENTION_COOLDOWN_MS = 3_000;
@@ -105,6 +106,9 @@ module.exports = {
 
   async execute(message, client) {
     if (message.author.bot || message.system) return;
+
+    // AutoMod first: a deleted message earns no XP and runs no command.
+    if (await automod.handleMessage(message)) return;
 
     await handleChatActivity(message);
 

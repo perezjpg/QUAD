@@ -4,6 +4,7 @@ const { SlashCommandBuilder, PermissionsBitField } = require('discord.js');
 const config = require('../../config');
 const embeds = require('../../core/embeds');
 const { auditReason, logAction } = require('../../services/moderation');
+const tempbans = require('../../services/tempbans');
 const { UserError } = require('../../core/errors');
 
 module.exports = {
@@ -42,6 +43,7 @@ module.exports = {
     }
 
     await ctx.guild.bans.remove(ban.user.id, auditReason(ctx, reason));
+    tempbans.cancel(ctx.guild.id, ban.user.id);
     await logAction(ctx, {
       action: 'Unbanned',
       target: ban.user,

@@ -8,6 +8,7 @@ const { runCommand } = require('../handlers/runner');
 const { UserError } = require('../core/errors');
 const { requireSharedPlayer, requireDJ } = require('../music/manager');
 const { formatDuration, truncate } = require('../core/util');
+const verification = require('../services/verification');
 
 /** Buttons on the now-playing message. */
 async function handleMusicButton(interaction, client) {
@@ -111,6 +112,19 @@ module.exports = {
         await command.autocomplete(interaction, client);
       } catch (err) {
         logger.debug(`Autocomplete failed for /${interaction.commandName}: ${err.message}`);
+      }
+      return;
+    }
+
+    // ── Verification panel ───────────────────────────────────────────────────
+    if ((interaction.isButton() || interaction.isModalSubmit()) && interaction.customId.startsWith('verify:')) {
+      try {
+        await verification.handle(interaction);
+      } catch (err) {
+        logger.error('Verification error:', err);
+        const payload = { embeds: [embeds.error('Verification failed. Tell an admin.')], flags: MessageFlags.Ephemeral };
+        if (interaction.replied || interaction.deferred) await interaction.followUp(payload).catch(() => {});
+        else await interaction.reply(payload).catch(() => {});
       }
       return;
     }

@@ -47,6 +47,7 @@ module.exports = {
         })
         .setFooter({ text: `ID: ${member.id}` })
         .setTimestamp(),
+      'members',
     );
   },
 };

@@ -42,6 +42,6 @@ module.exports = {
       .setFooter({ text: `Message ID: ${newMessage.id}` })
       .setTimestamp();
 
-    await sendLog(newMessage.guild, embed);
+    await sendLog(newMessage.guild, embed, 'messages');
   },
 };

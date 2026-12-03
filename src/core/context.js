@@ -287,6 +287,13 @@ class Context {
         continue;
       }
 
+      // An optional choice that does not match leaves the word for the next
+      // option, so `!purge 20 bots` and `!purge 20 @user` both work.
+      if (!def.required && def.choices?.length && def.name !== greedyName && !this.#matchesChoice(def, raw)) {
+        tokens.unshift(raw);
+        continue;
+      }
+
       this.options.set(def.name, await this.#coerce(def, raw));
     }
   }
@@ -308,6 +315,11 @@ class Context {
     }
     const last = optionDefs.at(-1);
     return last?.type === OptionType.String ? last.name : null;
+  }
+
+  #matchesChoice(def, raw) {
+    const word = raw.toLowerCase();
+    return def.choices.some((c) => String(c.value).toLowerCase() === word || c.name.toLowerCase() === word);
   }
 
   async #coerce(def, raw) {

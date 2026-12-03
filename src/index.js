@@ -14,6 +14,7 @@ const { loadEvents } = require('./handlers/events');
 const { PlayerManager } = require('./music/manager');
 const { startReminderLoop } = require('./services/reminders');
 const { attachPanelIpc } = require('./core/panel-ipc');
+const { startTempbanLoop } = require('./services/tempbans');
 
 const BANNER = String.raw`
   ___  _   _   _   ___    ___      _
@@ -32,6 +33,7 @@ function createClient() {
       GatewayIntentBits.GuildVoiceStates, // music
       GatewayIntentBits.GuildMessageReactions, // reaction roles
       GatewayIntentBits.DirectMessages, // /help and /ping work in DMs too
+      GatewayIntentBits.GuildModeration, // ban logs
     ],
     partials: [
       // Reaction roles fire on old messages the bot never cached.
@@ -101,6 +103,7 @@ async function main() {
   });
 
   startReminderLoop(client);
+  client.once('clientReady', () => startTempbanLoop(client));
 
   try {
     await client.login(config.token);
