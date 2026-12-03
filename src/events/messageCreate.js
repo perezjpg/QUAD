@@ -12,6 +12,7 @@ const { awardMessageXp } = require('../services/leveling');
 const afkService = require('../services/afk');
 const markov = require('../services/markov');
 const customCommands = require('../services/customcommands');
+const { isEnabled } = require('../core/modules');
 
 /** Per person, so two people can talk to it at once but neither can spam it. */
 const MENTION_COOLDOWN_MS = 3_000;
@@ -50,13 +51,16 @@ function matchPrefix(message, client) {
 async function handleChatActivity(message) {
   if (!message.guild) return;
 
-  try {
-    await afkService.welcomeBack(message);
-    await afkService.noticeMentions(message);
-  } catch {
-    // An AFK notice is never worth failing a message over.
+  if (isEnabled(message.guild.id, 'nexus')) {
+    try {
+      await afkService.welcomeBack(message);
+      await afkService.noticeMentions(message);
+    } catch {
+      // An AFK notice is never worth failing a message over.
+    }
   }
 
+  if (!isEnabled(message.guild.id, 'pulse')) return;
   const settings = guilds.get(message.guild.id);
   const newLevel = awardMessageXp(message.guild.id, message.author.id);
 
@@ -79,7 +83,7 @@ async function handleChatActivity(message) {
  */
 async function replyWithMarkov(message, said = '') {
   if (!message.guild) return;
-  if (!guilds.get(message.guild.id).markov) return;
+  if (!guilds.get(message.guild.id).markov || !isEnabled(message.guild.id, 'arena')) return;
 
   const since = Date.now() - (lastMention.get(message.author.id) ?? 0);
   if (since < MENTION_COOLDOWN_MS) return;
@@ -110,7 +114,7 @@ module.exports = {
 
     // Ordinary chatter is what the chain learns from — never commands.
     if (!matched) {
-      if (message.guild && guilds.get(message.guild.id).markov) {
+      if (message.guild && guilds.get(message.guild.id).markov && isEnabled(message.guild.id, 'arena')) {
         markov.remember(message.guild.id, message.author.id, message.content);
       }
       return;
@@ -128,7 +132,11 @@ module.exports = {
     const command = findCommand(client, invokedAs);
 
     if (!command) {
-      const entry = message.guild && message.member && customCommands.find(message.guild.id, invokedAs);
+      const entry =
+        message.guild &&
+        message.member &&
+        isEnabled(message.guild.id, 'nexus') &&
+        customCommands.find(message.guild.id, invokedAs);
       if (entry) {
         return message.channel
           .send({

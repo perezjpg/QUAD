@@ -2,6 +2,7 @@
 
 const { PermissionsBitField } = require('discord.js');
 const { reactionRoles } = require('../core/store');
+const { isEnabled } = require('../core/modules');
 const logger = require('../core/logger');
 
 /** Custom emoji are keyed by ID; unicode emoji by the character itself. */
@@ -22,6 +23,7 @@ async function handleReaction(reaction, user, client, shouldAdd) {
 
   try {
     if (reaction.partial) await reaction.fetch();
+    if (!isEnabled(reaction.message.guildId, 'nexus')) return;
     if (reaction.message.partial) await reaction.message.fetch();
   } catch {
     return; // message deleted, or we cannot see it

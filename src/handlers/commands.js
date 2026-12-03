@@ -97,7 +97,7 @@ function findCommand(client, name) {
 /** All command definitions as raw JSON, for the Discord registration API. */
 function toApplicationCommands(client) {
   return [...client.commands.values()]
-    .filter((c) => !c.ownerOnly)
+    .filter((c) => !c.ownerOnly && c.slash !== false)
     .map((c) => c.json);
 }
 

@@ -6,6 +6,7 @@ const embeds = require('../core/embeds');
 const { guilds } = require('../core/store');
 const { formatTemplate } = require('../services/greetings');
 const { sendLog } = require('../services/modlog');
+const { isEnabled } = require('../core/modules');
 const { timestamp } = require('../core/util');
 
 module.exports = {
@@ -15,7 +16,7 @@ module.exports = {
     const settings = guilds.get(member.guild.id);
     const me = member.guild.members.me;
 
-    if (settings.goodbyeChannel) {
+    if (settings.goodbyeChannel && isEnabled(member.guild.id, 'nexus')) {
       const channel =
         member.guild.channels.cache.get(settings.goodbyeChannel) ??
         (await member.guild.channels.fetch(settings.goodbyeChannel).catch(() => null));

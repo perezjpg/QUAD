@@ -12,6 +12,7 @@
 module.exports = {
   errors: {
     guildOnly: 'Ese comando solo funciona dentro de un servidor.',
+    moduleOffline: '{module} está desactivado en este servidor. Un admin puede activarlo con /setup.',
     ownerOnly: 'Ese comando está reservado para el dueño del bot.',
     userPermissions: 'Necesitas estos permisos: **{perms}**.',
     botPermissions: 'Necesito estos permisos: **{perms}**.',

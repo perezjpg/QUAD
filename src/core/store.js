@@ -2,33 +2,101 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
+
+// node:sqlite works fine but still prints an "experimental" notice on Node 22
+// and 24. Hide that one notice and nothing else.
+const emitWarning = process.emitWarning;
+process.emitWarning = function (warning, ...rest) {
+  if (String(warning?.message ?? warning).includes('SQLite')) return;
+  return emitWarning.call(process, warning, ...rest);
+};
+const { DatabaseSync } = require('node:sqlite');
 const config = require('../config');
 const logger = require('./logger');
 
 /**
- * A tiny JSON-file collection. One file per collection under data/.
- * Writes are debounced and go through a temp file so a crash mid-write cannot
- * truncate the real one. Plenty for a self-hosted bot; swap for a real database
- * if you ever outgrow it.
+ * All bot data lives in one SQLite file, data/quad.db, using Node's built in
+ * SQLite (no native packages to compile on a Pi).
+ *
+ * Each collection is a set of JSON records keyed by a string, held in memory
+ * for fast reads and written straight through to the database on every change.
+ * A crash can no longer lose the last few seconds of data or truncate a file.
+ *
+ * Older installs kept one JSON file per collection. The first time a
+ * collection is opened with nothing in the database, its JSON file is
+ * imported and renamed to <name>.json.migrated.
  */
+let db = null;
+
+function database() {
+  if (db) return db;
+  fs.mkdirSync(config.dataDir, { recursive: true });
+  db = new DatabaseSync(path.join(config.dataDir, 'quad.db'));
+  db.exec(`
+    PRAGMA journal_mode = WAL;
+    PRAGMA synchronous = NORMAL;
+    CREATE TABLE IF NOT EXISTS kv (
+      collection TEXT NOT NULL,
+      key        TEXT NOT NULL,
+      value      TEXT NOT NULL,
+      PRIMARY KEY (collection, key)
+    ) WITHOUT ROWID;
+  `);
+  return db;
+}
+
 class Store {
   constructor(name, defaults = {}) {
     this.name = name;
-    this.file = path.join(config.dataDir, `${name}.json`);
     this.defaults = defaults;
-    this.data = this.#load();
-    this.timer = null;
+    const conn = database();
+    this.upsert = conn.prepare(
+      'INSERT INTO kv (collection, key, value) VALUES (?, ?, ?) ' +
+        'ON CONFLICT (collection, key) DO UPDATE SET value = excluded.value',
+    );
+    this.remove = conn.prepare('DELETE FROM kv WHERE collection = ? AND key = ?');
+    this.data = this.#load(conn);
   }
 
-  #load() {
+  #load(conn) {
+    const data = {};
+    for (const row of conn.prepare('SELECT key, value FROM kv WHERE collection = ?').all(this.name)) {
+      try {
+        data[row.key] = JSON.parse(row.value);
+      } catch {
+        logger.error(`Skipping a damaged record in ${this.name}: ${row.key}`);
+      }
+    }
+    if (Object.keys(data).length) return data;
+    return this.#migrateJson(conn) ?? data;
+  }
+
+  #migrateJson(conn) {
+    const file = path.join(config.dataDir, `${this.name}.json`);
+    if (!fs.existsSync(file)) return null;
     try {
-      fs.mkdirSync(config.dataDir, { recursive: true });
-      if (!fs.existsSync(this.file)) return {};
-      const raw = fs.readFileSync(this.file, 'utf8').trim();
-      return raw ? JSON.parse(raw) : {};
+      const raw = fs.readFileSync(file, 'utf8').trim();
+      const data = raw ? JSON.parse(raw) : {};
+      conn.exec('BEGIN');
+      for (const [key, value] of Object.entries(data)) {
+        this.upsert.run(this.name, key, JSON.stringify(value));
+      }
+      conn.exec('COMMIT');
+      fs.renameSync(file, `${file}.migrated`);
+      logger.info(`Moved data/${this.name}.json into the database (${Object.keys(data).length} records).`);
+      return data;
     } catch (err) {
-      logger.error(`Could not read data/${this.name}.json, starting empty:`, err.message);
-      return {};
+      if (conn.isTransaction) conn.exec('ROLLBACK');
+      logger.error(`Could not import data/${this.name}.json, leaving it in place:`, err.message);
+      return null;
+    }
+  }
+
+  #write(key) {
+    try {
+      this.upsert.run(this.name, key, JSON.stringify(this.data[key]));
+    } catch (err) {
+      logger.error(`Failed to save ${this.name}/${key}:`, err.message);
     }
   }
 
@@ -44,20 +112,20 @@ class Store {
   /** Merge a patch into a record. */
   set(key, patch) {
     this.data[key] = { ...(this.data[key] || {}), ...patch };
-    this.save();
+    this.#write(key);
     return this.data[key];
   }
 
   /** Replace a record outright. */
   replace(key, value) {
     this.data[key] = value;
-    this.save();
+    this.#write(key);
     return value;
   }
 
   delete(key) {
     delete this.data[key];
-    this.save();
+    this.remove.run(this.name, key);
   }
 
   has(key) {
@@ -72,30 +140,19 @@ class Store {
     return Object.entries(this.data);
   }
 
-  /** Debounced write. Call save({ immediate: true }) on shutdown. */
-  save({ immediate = false } = {}) {
-    if (immediate) {
-      clearTimeout(this.timer);
-      this.timer = null;
-      this.#write();
-      return;
-    }
-    if (this.timer) return;
-    this.timer = setTimeout(() => {
-      this.timer = null;
-      this.#write();
-    }, 500);
-    this.timer.unref?.();
-  }
-
-  #write() {
+  /**
+   * Writes happen as they are made. This rewrites every record, which only
+   * matters for code that changed a record in place without calling set().
+   */
+  save() {
+    const conn = database();
+    conn.exec('BEGIN');
     try {
-      fs.mkdirSync(config.dataDir, { recursive: true });
-      const tmp = `${this.file}.tmp`;
-      fs.writeFileSync(tmp, JSON.stringify(this.data, null, 2));
-      fs.renameSync(tmp, this.file);
+      for (const key of Object.keys(this.data)) this.#write(key);
+      conn.exec('COMMIT');
     } catch (err) {
-      logger.error(`Failed to write data/${this.name}.json:`, err.message);
+      if (conn.isTransaction) conn.exec('ROLLBACK');
+      logger.error(`Failed to save ${this.name}:`, err.message);
     }
   }
 }
@@ -115,6 +172,7 @@ const guilds = new Store('guilds', {
   levelUps: true, // announce when someone gains a level
   locale: null, // null = English; see src/locales/
   markov: true, // learn from chat and answer a bare mention
+  modules: {}, // quadrant switches, see src/core/modules.js (missing = on)
 });
 
 /** Warnings, keyed by `${guildId}:${userId}` → { entries: [...] }. */
@@ -169,9 +227,10 @@ const stores = {
   corpus,
 };
 
-/** Flush everything to disk (used on shutdown). */
+/** Write everything and close the database (used on shutdown). */
 function flushAll() {
-  for (const store of Object.values(stores)) store.save({ immediate: true });
+  for (const store of Object.values(stores)) store.save();
+  if (db?.isOpen) db.close();
 }
 
-module.exports = { Store, ...stores, stores, flushAll };
+module.exports = { Store, ...stores, stores, flushAll, database };

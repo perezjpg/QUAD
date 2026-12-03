@@ -3,6 +3,7 @@
 const { PermissionsBitField } = require('discord.js');
 const { guilds } = require('../core/store');
 const logger = require('../core/logger');
+const { isEnabled } = require('../core/modules');
 
 /**
  * Send an embed to the guild's configured log channel.
@@ -10,7 +11,7 @@ const logger = require('../core/logger');
  * so callers never have to guard.
  */
 async function sendLog(guild, embed) {
-  if (!guild) return false;
+  if (!guild || !isEnabled(guild.id, 'shield')) return false;
 
   const { logChannel } = guilds.get(guild.id);
   if (!logChannel) return false;

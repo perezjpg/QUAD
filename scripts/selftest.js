@@ -10,7 +10,12 @@
  */
 
 const path = require('node:path');
+const os = require('node:os');
+const fs = require('node:fs');
 const assert = require('node:assert');
+
+// Tests get a throwaway database so they never touch the real one.
+process.env.QUAD_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'quad-test-'));
 const { Collection, ApplicationCommandOptionType } = require('discord.js');
 
 const ROOT = path.join(__dirname, '..');
@@ -145,6 +150,72 @@ check('no duplicate names or aliases', () => {
     assert.ok(!seen.has(alias), `alias "${alias}" shadows a real command`);
     assert.ok(client.commands.has(target), `alias "${alias}" points at nothing`);
   }
+});
+
+check('slash commands stay under Discord limit of 100', () => {
+  const { toApplicationCommands } = require(path.join(ROOT, 'src', 'handlers', 'commands'));
+  const count = toApplicationCommands(client).length;
+  assert.ok(count <= 100, `${count} slash commands registered`);
+});
+
+check('every social action is reachable from /interact', () => {
+  const interact = client.commands.get('interact');
+  const actions = interact.json.options[0].choices.map((c) => c.value);
+  for (const action of actions) {
+    const target = client.commands.get(action);
+    assert.ok(target?.interaction, `/interact ${action} has no matching command`);
+    assert.strictEqual(target.slash, false, `${action} should be text only`);
+  }
+});
+
+check('quadrants switch per server and gate their categories', () => {
+  const modules = require(path.join(ROOT, 'src', 'core', 'modules'));
+  const guildId = 'selftest-modules';
+  assert.strictEqual(modules.isEnabled(guildId, 'shield'), true, 'on by default');
+  modules.setEnabled(guildId, 'shield', false);
+  assert.strictEqual(modules.isEnabled(guildId, 'shield'), false);
+  assert.strictEqual(modules.isEnabled(guildId, 'pulse'), true, 'others untouched');
+  assert.strictEqual(modules.moduleForCommand(client.commands.get('ban')), 'shield');
+  assert.strictEqual(modules.moduleForCommand(client.commands.get('play')), 'nexus');
+  assert.strictEqual(modules.moduleForCommand(client.commands.get('setup')), null, 'settings always run');
+  for (const command of client.commands.values()) {
+    if (command.category === 'config') continue;
+    assert.ok(modules.moduleForCommand(command), `/${command.name} (${command.category}) has no quadrant`);
+  }
+});
+
+check('dashboard pages render within Discord component limits', () => {
+  const dashboard = require(path.join(ROOT, 'src', 'services', 'dashboard'));
+  const guild = {
+    id: 'selftest-dash',
+    name: 'Test',
+    iconURL: () => null,
+    roles: { cache: new Map() },
+    members: { me: { roles: { highest: { position: 99 } } } },
+  };
+  for (const page of Object.keys(dashboard.PAGES)) {
+    const payload = dashboard.render(guild, page);
+    assert.ok(payload.components.length <= 5, `${page} has more than 5 rows`);
+    for (const row of payload.components) row.toJSON();
+    payload.embeds[0].toJSON();
+  }
+  const next = dashboard.apply(guild, { customId: 'dash:toggle:arena' }, 'modules');
+  assert.strictEqual(next, 'modules');
+  const { isEnabled } = require(path.join(ROOT, 'src', 'core', 'modules'));
+  assert.strictEqual(isEnabled('selftest-dash', 'arena'), false);
+});
+
+check('JSON data files migrate into SQLite once', () => {
+  const { Store, database } = require(path.join(ROOT, 'src', 'core', 'store'));
+  const dir = process.env.QUAD_DATA_DIR;
+  fs.writeFileSync(path.join(dir, 'migratetest.json'), JSON.stringify({ a: { n: 1 }, b: { n: 2 } }));
+  const first = new Store('migratetest', {});
+  assert.deepStrictEqual(first.keys().sort(), ['a', 'b']);
+  assert.ok(fs.existsSync(path.join(dir, 'migratetest.json.migrated')), 'old file renamed');
+  first.set('c', { n: 3 });
+  const reopened = new Store('migratetest', {});
+  assert.strictEqual(reopened.get('c').n, 3, 'writes survive a reopen');
+  assert.ok(database().isOpen);
 });
 
 // ─── Prefix argument parsing ─────────────────────────────────────────────────

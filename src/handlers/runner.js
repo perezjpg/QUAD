@@ -5,6 +5,7 @@ const config = require('../config');
 const logger = require('../core/logger');
 const embeds = require('../core/embeds');
 const { UserError } = require('../core/errors');
+const { MODULES, isEnabled, moduleForCommand } = require('../core/modules');
 
 /** "Manage Messages, Ban Members" from a permission bitfield array. */
 function prettyPermissions(perms) {
@@ -43,6 +44,11 @@ async function runCommand(ctx, command) {
     // ── Gates ────────────────────────────────────────────────────────────────
     if (command.guildOnly !== false && !ctx.guild) {
       throw new UserError(ctx.t('errors.guildOnly'));
+    }
+
+    const moduleKey = moduleForCommand(command);
+    if (ctx.guild && !isEnabled(ctx.guild.id, moduleKey)) {
+      throw new UserError(ctx.t('errors.moduleOffline', { module: MODULES[moduleKey].name }));
     }
 
     if (command.ownerOnly && !config.ownerIds.includes(ctx.user.id)) {

@@ -168,6 +168,10 @@ function makeInteraction(name, { aliases = [] } = {}) {
     aliases,
     category: 'social',
     cooldown: 3,
+    // Text only (!hug) to stay under Discord's 100 slash command limit.
+    // The slash version is /interact action:hug.
+    slash: false,
+    interaction: true,
 
     async execute(ctx) {
       const action = actionFor(name, ctx.locale);

@@ -7,6 +7,7 @@ const logger = require('../core/logger');
 const { guilds } = require('../core/store');
 const { formatTemplate } = require('../services/greetings');
 const { sendLog } = require('../services/modlog');
+const { isEnabled } = require('../core/modules');
 const { timestamp } = require('../core/util');
 
 module.exports = {
@@ -15,9 +16,10 @@ module.exports = {
   async execute(member) {
     const settings = guilds.get(member.guild.id);
     const me = member.guild.members.me;
+    const nexus = isEnabled(member.guild.id, 'nexus');
 
     // ── Welcome message ──────────────────────────────────────────────────────
-    if (settings.welcomeChannel) {
+    if (nexus && settings.welcomeChannel) {
       const channel =
         member.guild.channels.cache.get(settings.welcomeChannel) ??
         (await member.guild.channels.fetch(settings.welcomeChannel).catch(() => null));
@@ -37,7 +39,7 @@ module.exports = {
     }
 
     // ── Autorole ─────────────────────────────────────────────────────────────
-    if (settings.autoRole) {
+    if (nexus && settings.autoRole) {
       const role = member.guild.roles.cache.get(settings.autoRole);
 
       if (!role) {

@@ -7,16 +7,9 @@ const { guilds } = require('../../core/store');
 const { PLACEHOLDER_LIST, formatTemplate } = require('../../services/greetings');
 const { UserError } = require('../../core/errors');
 const { truncate } = require('../../core/util');
+const dashboard = require('../../services/dashboard');
 
 const TEXT_CHANNELS = [ChannelType.GuildText, ChannelType.GuildAnnouncement];
-
-function channelMention(id) {
-  return id ? `<#${id}>` : '_off_';
-}
-
-function roleMention(id) {
-  return id ? `<@&${id}>` : '_off_';
-}
 
 /** Reject roles the bot could never actually assign. */
 function assertAssignable(ctx, role) {
@@ -39,7 +32,7 @@ module.exports = {
   data: new SlashCommandBuilder()
     .setName('config')
     .setDescription('Set up welcome messages, autorole, logging and the prefix')
-    .addSubcommand((s) => s.setName('view').setDescription('Show the current settings'))
+    .addSubcommand((s) => s.setName('view').setDescription('Open the settings dashboard'))
     .addSubcommand((s) =>
       s
         .setName('prefix')
@@ -131,7 +124,7 @@ module.exports = {
         ),
     ),
 
-  aliases: ['settings', 'setup'],
+  aliases: ['settings'],
   category: 'config',
   greedy: { welcome: 'message', goodbye: 'message' },
   userPermissions: [PermissionsBitField.Flags.ManageGuild],
@@ -142,40 +135,8 @@ module.exports = {
 
     switch (action) {
       // ── view ───────────────────────────────────────────────────────────────
-      case 'view': {
-        const embed = embeds
-          .info('', `⚙️ Settings for ${ctx.guild.name}`)
-          .addFields(
-            {
-              name: 'Prefix',
-              value: `\`${settings.prefix || appConfig.defaultPrefix}\`${
-                settings.prefix ? '' : ' _(default)_'
-              }`,
-              inline: true,
-            },
-            { name: 'DJ role', value: roleMention(settings.djRole), inline: true },
-            { name: 'Autorole', value: roleMention(settings.autoRole), inline: true },
-            { name: 'Log channel', value: channelMention(settings.logChannel), inline: true },
-            { name: 'Welcome channel', value: channelMention(settings.welcomeChannel), inline: true },
-            { name: 'Goodbye channel', value: channelMention(settings.goodbyeChannel), inline: true },
-          );
-
-        if (settings.welcomeChannel) {
-          embed.addFields({
-            name: 'Welcome message',
-            value: truncate(formatTemplate(settings.welcomeMessage, ctx.member), 300),
-          });
-        }
-        if (settings.goodbyeChannel) {
-          embed.addFields({
-            name: 'Goodbye message',
-            value: truncate(formatTemplate(settings.goodbyeMessage, ctx.member), 300),
-          });
-        }
-
-        embed.setFooter({ text: 'Change any of these with /config <setting>' });
-        return ctx.reply({ embeds: [embed] });
-      }
+      case 'view':
+        return dashboard.open(ctx, 'overview');
 
       // ── prefix ─────────────────────────────────────────────────────────────
       case 'prefix': {

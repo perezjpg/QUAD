@@ -61,7 +61,7 @@ function list(value) {
 
 const config = {
   root: ROOT,
-  dataDir: path.join(ROOT, 'data'),
+  dataDir: process.env.QUAD_DATA_DIR || path.join(ROOT, 'data'),
 
   token: process.env.DISCORD_TOKEN || '',
   clientId: process.env.CLIENT_ID || '',
@@ -93,11 +93,14 @@ const config = {
 
   // Brand colours used across every embed.
   colors: {
-    primary: 0x5865f2,
-    success: 0x57f287,
-    warning: 0xfee75c,
-    error: 0xed4245,
-    music: 0x1db954,
+    // Cyber-Tactical Dark UI
+    primary: 0x00f0ff, // cyan
+    success: 0x00e676, // green
+    warning: 0xffb300, // amber (not in the spec palette, needed for warnings)
+    error: 0xff2a5f, // red
+    neutral: 0x2b3240, // slate, for quiet embeds
+    background: 0x0b0e14, // card backgrounds (rank and welcome images)
+    music: 0x00f0ff,
   },
 };
 
